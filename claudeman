@@ -33,6 +33,29 @@ const DEVCONTAINER_CLI = path.join(
   ".bin",
   "devcontainer",
 );
+
+// Detect container runtime: prefer podman, fall back to docker
+function detectContainerRuntime() {
+  // Check podman first
+  try {
+    execSync("which podman", { stdio: "ignore" });
+    return "podman";
+  } catch {
+    // podman not found
+  }
+
+  // Fall back to docker
+  try {
+    execSync("which docker", { stdio: "ignore" });
+    return "docker";
+  } catch {
+    // docker not found
+  }
+
+  return null;
+}
+
+const CONTAINER_RUNTIME = detectContainerRuntime();
 const APP_PROFILES_DIR = path.join(SCRIPT_DIR, "profiles");
 const USER_CONFIG_DIR = path.join(
   process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"),
@@ -535,6 +558,15 @@ function getTerminalId() {
 }
 
 async function runDevcontainer(profileName, workspaceFolder) {
+  // Check for container runtime
+  if (!CONTAINER_RUNTIME) {
+    console.error("Error: No container runtime found.");
+    console.error("Please install podman or docker:");
+    console.error("  - Podman: https://podman.io/getting-started/installation");
+    console.error("  - Docker: https://docs.docker.com/get-docker/");
+    process.exit(1);
+  }
+
   const profile = loadProfile(profileName);
   if (!profile) {
     console.error(`Profile not found: ${profileName}`);
@@ -544,6 +576,7 @@ async function runDevcontainer(profileName, workspaceFolder) {
   }
 
   console.log(`Using profile: ${profile.name || profileName}`);
+  console.log(`Container runtime: ${CONTAINER_RUNTIME}`);
   console.log(`Description: ${profile.description || "none"}\n`);
 
   // Create temp directory for devcontainer config
@@ -555,17 +588,13 @@ async function runDevcontainer(profileName, workspaceFolder) {
   // Cleanup function
   const cleanup = () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
-    if (containerId) {
+    if (containerId && CONTAINER_RUNTIME) {
       console.log("\nStopping container...");
       try {
-        // Try podman first, then docker
-        try {
-          execSync(`podman stop ${containerId}`, { stdio: "ignore" });
-          execSync(`podman rm ${containerId}`, { stdio: "ignore" });
-        } catch {
-          execSync(`docker stop ${containerId}`, { stdio: "ignore" });
-          execSync(`docker rm ${containerId}`, { stdio: "ignore" });
-        }
+        execSync(`${CONTAINER_RUNTIME} stop ${containerId}`, {
+          stdio: "ignore",
+        });
+        execSync(`${CONTAINER_RUNTIME} rm ${containerId}`, { stdio: "ignore" });
       } catch {
         // Container may already be stopped
       }
@@ -652,6 +681,8 @@ async function runDevcontainer(profileName, workspaceFolder) {
     // Build devcontainer up args
     const upArgs = [
       "up",
+      "--docker-path",
+      CONTAINER_RUNTIME,
       "--workspace-folder",
       workspaceFolder,
       "--override-config",
@@ -678,14 +709,10 @@ async function runDevcontainer(profileName, workspaceFolder) {
       // Try to find container ID from devcontainer labels
       try {
         const labelFilter = `label=devcontainer.local_folder=${workspaceFolder}`;
-        containerId = execSync(`docker ps -q --filter "${labelFilter}"`, {
-          encoding: "utf8",
-        }).trim();
-        if (!containerId) {
-          containerId = execSync(`podman ps -q --filter "${labelFilter}"`, {
-            encoding: "utf8",
-          }).trim();
-        }
+        containerId = execSync(
+          `${CONTAINER_RUNTIME} ps -q --filter "${labelFilter}"`,
+          { encoding: "utf8" },
+        ).trim();
       } catch {
         // Continue without container ID
       }
@@ -696,6 +723,8 @@ async function runDevcontainer(profileName, workspaceFolder) {
     // Run exec to attach to claude
     const execArgs = [
       "exec",
+      "--docker-path",
+      CONTAINER_RUNTIME,
       "--workspace-folder",
       workspaceFolder,
       "claude",
