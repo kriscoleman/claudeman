@@ -25,6 +25,14 @@ const __dirname = dirname(__filename);
 
 // Directories
 const SCRIPT_DIR = __dirname;
+
+// Local devcontainer CLI (from node_modules)
+const DEVCONTAINER_CLI = path.join(
+  SCRIPT_DIR,
+  "node_modules",
+  ".bin",
+  "devcontainer",
+);
 const APP_PROFILES_DIR = path.join(SCRIPT_DIR, "profiles");
 const USER_CONFIG_DIR = path.join(
   process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"),
@@ -656,7 +664,7 @@ async function runDevcontainer(profileName, workspaceFolder) {
     console.log("Starting devcontainer...\n");
 
     // Run devcontainer up and capture output for container ID
-    const upResult = execSync(`devcontainer ${upArgs.join(" ")}`, {
+    const upResult = execSync(`"${DEVCONTAINER_CLI}" ${upArgs.join(" ")}`, {
       cwd: workspaceFolder,
       encoding: "utf8",
       stdio: ["inherit", "pipe", "inherit"],
@@ -694,7 +702,7 @@ async function runDevcontainer(profileName, workspaceFolder) {
       "--dangerously-skip-permissions",
     ];
 
-    const claudeProc = spawn("devcontainer", execArgs, {
+    const claudeProc = spawn(DEVCONTAINER_CLI, execArgs, {
       stdio: "inherit",
       cwd: workspaceFolder,
     });
